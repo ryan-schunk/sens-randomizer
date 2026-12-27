@@ -1,0 +1,118 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest
+  windows:
+    needs: test
+    runs-on: windows-latest
+    outputs:
+      version: "${{ steps.pack.outputs.version }}"
+      runtime: "${{ steps.pack.outputs.runtime }}"
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}  # the version is counted from the history
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: python -m unittest
+      - run: mkdir build
+      - run: python packaging/default_settings.py build/settings.json
+      - name: Get Microsoft's Visual C++ runtime and check its signature
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o build/vc_redist.x64.exe https://aka.ms/vs/17/release/vc_redist.x64.exe
+          $sig = Get-AuthenticodeSignature build/vc_redist.x64.exe
+          if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") { throw "Unexpected signature on vc_redist" }
+      # The ready-made launcher is shared with every other PyInstaller program, malware
+      # included, so antivirus tends to flag it. This compiles our own.
+      - run: pip install --no-cache-dir --no-binary pyinstaller pyinstaller==6.* pystray==0.19.* pillow
+        env: {PYINSTALLER_COMPILE_BOOTLOADER: "1"}
+      # Goes up only when what people install changes, not for a change to the site alone.
+      - name: Pack and sign the app
+        id: pack
+        shell: pwsh
+        env: {UPDATE_KEY: "${{ secrets.UPDATE_KEY }}"}
+        run: |
+          mkdir dist | Out-Null
+          $version = (git log --full-history --format=%h -- sensrand launcher.py packaging | Measure-Object).Count
+          python packaging/bundle.py $version dist/SensRandUpdate.app
+          if ($LASTEXITCODE -ne 0) { throw "Could not pack the app" }
+          copy dist/SensRandUpdate.app build/builtin.app
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "runtime=$(python -c 'import launcher; print(launcher.RUNTIME)')" >> $env:GITHUB_OUTPUT
+      - run: pyinstaller --noconfirm packaging/sensrand.spec
+      - run: choco install innosetup --no-progress -y
+      - shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\installer.iss'
+      # The driver itself can't be tried here, so setup is told it is already installed.
+      - name: Run the installer and check what it put in place
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          New-Item -Force HKLM:\SYSTEM\CurrentControlSet\Services\rawaccel | Out-Null
+          $setup = Start-Process dist\SensRandSetup.exe -PassThru -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=$pwd\setup.log"
+          $done = $setup.WaitForExit(90000)
+          Get-Content setup.log
+          if (-not $done) { throw "Setup did not finish" }
+          if ($setup.ExitCode -ne 0) { throw "Setup exited $($setup.ExitCode)" }
+          $app = "$env:ProgramFiles\SensitivityRandomizer"
+          foreach ($f in "SensRand.exe","SensRandGuard.exe","rawaccel\writer.exe","rawaccel\installer.exe","rawaccel\driver\rawaccel.sys","rawaccel\LICENSE","rawaccel\settings.json") {
+            if (-not (Test-Path "$app\$f")) { throw "$f is missing" }
+          }
+      - name: Open the installed app in a lobby, and update it
+        timeout-minutes: 5
+        env: {UPDATE_KEY: "${{ secrets.UPDATE_KEY }}"}
+        run: python packaging/smoke.py "$env:ProgramFiles\SensitivityRandomizer\SensRand.exe" screenshot.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: screenshot, path: screenshot.png, if-no-files-found: ignore}
+      - name: Scan with Microsoft Defender
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $mp -SignatureUpdate
+          Get-MpComputerStatus | Format-List AMServiceEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated
+          function Scan($path) { & $mp -Scan -ScanType 3 -File $path -DisableRemediation | Out-Host; $LASTEXITCODE }
+          # The standard harmless test file, to prove the scanner is really working.
+          New-Item -ItemType Directory -Force C:\eicar | Out-Null
+          [IO.File]::WriteAllText("C:\eicar\test.com", 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
+          if ((Scan C:\eicar\test.com) -ne 2) { throw "Defender missed the test file, so its answer means nothing" }
+          foreach ($p in "$pwd\dist\SensRandSetup.exe", "$env:ProgramFiles\SensitivityRandomizer") {
+            if ((Scan $p) -ne 0) { throw "Defender flagged $p" }
+          }
+      - uses: actions/upload-artifact@v4
+        with: {name: SensRandSetup, path: "dist/SensRand*.*", if-no-files-found: error}
+  release:
+    needs: windows
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    env:
+      GH_TOKEN: "${{ github.token }}"
+      GH_REPO: "${{ github.repository }}"
+      TAG: "v${{ needs.windows.outputs.version }}"
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: SensRandSetup}
+      # A change to the site alone keeps the version, and so the release, as it was.
+      - run: |
+          gh release view "$TAG" >/dev/null 2>&1 && exit 0
+          gh release create "$TAG" SensRandSetup.exe SensRandUpdate.app --target "$GITHUB_SHA" --title "Version ${TAG#v}" --notes "**SensRandSetup.exe** is the installer. SensRandUpdate.app is for installed apps, which fetch it themselves."
+  image:
+    needs: [windows, release]
+    runs-on: ubuntu-latest
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo '{"version":${{ needs.windows.outputs.version }},"runtime":${{ needs.windows.outputs.runtime }}}' | tee lobby/release.json
+      - uses: docker/login-action@v3
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
+      - uses: docker/build-push-action@v6
+        with: {context: ., push: true, tags: "ghcr.io/${{ github.repository }}:latest"}
