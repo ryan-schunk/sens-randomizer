@@ -84,11 +84,11 @@ input{background:var(--well);border-color:var(--line);padding:9px 10px;font-vari
 <section id="home">
 <div class="hero"><div><h1>Game night, but everyone's mouse speed keeps changing</h1>
 <p class="lead">Each player runs a small Windows app. The host decides how slow and how fast it can go.</p>
-<div class="row"><button id="create" class="on">Create lobby</button><a class="button" href="https://github.com/ryan-schunk/sens-randomizer/releases/latest" target="_blank" rel="noopener">Download for Windows</a></div></div>
+<div class="row"><button id="create" class="on">Create lobby</button><a class="button" href="https://github.com/ryan-schunk/sens-randomizer/releases/latest/download/SensRandSetup.exe">Download for Windows</a></div></div>
 <div class="mat" aria-hidden="true"><b>0.60x</b><b>1.60x</b><b>1.00x</b>
 <svg viewBox="0 0 68 124"><rect width="68" height="124" rx="34" fill="#f2f7ef"/><rect x="29" y="20" width="10" height="28" rx="5" fill="#17693a"/></svg></div></div>
 <div class="guide"><div class="play"><h2>Playing</h2>
-<ol><li>Download <b>SensRandSetup.exe</b> from the <a href="https://github.com/ryan-schunk/sens-randomizer/releases/latest" target="_blank" rel="noopener">download page</a> and run it, then restart your PC.</li>
+<ol><li>Download and run the <a href="https://github.com/ryan-schunk/sens-randomizer/releases/latest/download/SensRandSetup.exe">Windows installer</a>, then restart your PC.</li>
 <li>Open <b>Sensitivity Randomizer</b>, then create a lobby or join one with its code.</li></ol>
 <p><b>If you get a warning:</b> in Chrome, choose <b>Keep</b>. In Windows, choose <b>More info</b>, then <b>Run anyway</b>. New apps that aren't signed get these prompts. If Windows names a virus or removes the file, stop and tell your host.</p>
 <p class="dim">During setup it downloads <a href="https://github.com/RawAccelOfficial/rawaccel/releases/tag/v1.7.1" target="_blank" rel="noopener">Raw Accel</a> from its official page and installs its mouse driver, which stays loaded. Only play on servers with anti-cheat off, and uninstall it before playing games that have anti-cheat. Ctrl+Alt+F9 returns your mouse to normal at any time.</p></div>
@@ -96,7 +96,7 @@ input{background:var(--well);border-color:var(--line);padding:9px 10px;font-vari
 <p>The app can create and run lobbies too. Use this page to host from a phone, or if you aren't playing.</p><p>Only this browser can control the lobby it creates.</p></div></div></section>
 <section id="host" hidden>
 <div class="invite"><h2>Join code</h2><div class="code" id="code"></div><button id="copy">Copy code</button>
-<p class="dim">Players enter this in the Sensitivity Randomizer app. If they don't have it yet, send them to the <a href="https://github.com/ryan-schunk/sens-randomizer/releases/latest" target="_blank" rel="noopener">download page</a>.</p><button id="end">Leave this page</button></div>
+<p class="dim">Players enter this in the Sensitivity Randomizer app. If they don't have it yet, send them the <a href="https://github.com/ryan-schunk/sens-randomizer/releases/latest/download/SensRandSetup.exe">download link</a>.</p><button id="end">Leave this page</button></div>
 <div class="bar row"><button id="startall" class="on">Start all</button><button id="stopall">Stop all</button><button id="hide"></button>
 <form class="row" id="pace"><label for="seconds">New speeds every</label>
 <input id="seconds" type="number" min="3" max="3600" step="any" inputmode="decimal" required><span>seconds, for everyone</span><button class="on" id="savepace" hidden>Save</button></form></div>

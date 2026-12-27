@@ -318,7 +318,7 @@ class Lobbies:
 PAGE = Path(__file__).with_name("index.html")
 ICON = Path(__file__).with_name("icon.svg")
 RELEASES = "https://github.com/ryan-schunk/sens-randomizer/releases"
-DOWNLOAD_PAGE = RELEASES + "/latest"
+INSTALLER = RELEASES + "/latest/download/SensRandSetup.exe"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -349,7 +349,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/healthz":
             self.reply(200, {"ok": True})
         elif path == "/download":  # nothing to install is kept here
-            self.reply(302, b"", extra=[("Location", DOWNLOAD_PAGE)])
+            self.reply(302, b"", extra=[("Location", INSTALLER)])
         elif path == "/update" and self.release:
             self.reply(200, self.release)
         else:
