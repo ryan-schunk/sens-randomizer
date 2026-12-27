@@ -1,51 +1,113 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f2e1e">
 <title>Sensitivity Lobby</title><link rel="icon" type="image/svg+xml" href="/icon.svg">
 <style>
-:root{color-scheme:light dark;--bg:#f3f4f1;--card:#fff;--ink:#1c211d;--dim:#5b645d;--line:#d6dad4;--go:#17693a;--bad:#a9281f;--warn:#8a5a00}
-@media(prefers-color-scheme:dark){:root{--bg:#141815;--card:#1e2420;--ink:#ecf0ec;--dim:#a3aea6;--line:#353d37;--go:#6fd498;--bad:#ff9a90;--warn:#f0c060}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
-main{max-width:720px;margin:auto;padding:20px 16px 60px}h1{font-size:1.4rem;margin:0 0 12px}h2{font-size:1.05rem;margin:28px 0 8px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0}
+:root{color-scheme:dark;--felt:#0f2e1e;--panel:#173d29;--well:#0a2216;--raise:#24573b;--line:#33664a;--ink:#f2f7ef;--dim:#a9c4b2;
+ --yellow:#ffd84d;--go:#7fe0a5;--bad:#ffa79f;--warn:#ffd84d;--gauge:Bahnschrift,"DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--felt);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:20px 24px 56px}
+h1,h2,.brand,.code,.big{font-family:var(--gauge)}
+h1{font-size:clamp(2.1rem,5.2vw,3.5rem);line-height:1.06;margin:0 0 16px;text-wrap:balance}h2{font-size:1.35rem;line-height:1.2;margin:0 0 12px}
+p{margin:0 0 14px}a{color:var(--yellow);text-underline-offset:3px}
+.brand{display:flex;gap:12px;align-items:center;font-size:1.25rem;font-weight:700}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:0;overflow-wrap:anywhere}
-button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg);min-height:44px}
-button{cursor:pointer;font-weight:600}button.on{background:var(--go);color:var(--card);border-color:var(--go)}
-button:focus-visible,input:focus-visible{outline:3px solid var(--go);outline-offset:2px}
-label{font-size:.85rem;color:var(--dim)}
-.code{font:700 2rem/1.1 ui-monospace,monospace;letter-spacing:.12em}.big{font:700 1.5rem ui-monospace,monospace}
 .dim{color:var(--dim);font-size:.9rem}.bad{color:var(--bad)}.warn{color:var(--warn)}.go{color:var(--go)}
-.range{position:relative;height:44px;margin-top:4px}.range:before,.range:after{content:"";position:absolute;top:19px;height:6px;border-radius:3px}
-.range:before{left:0;right:0;background:var(--line)}.range:after{left:calc(14px + (100% - 28px)*var(--low));right:calc(14px + (100% - 28px)*(1 - var(--high)));background:var(--go)}
-.range i{position:absolute;left:50%;top:11px;width:2px;height:22px;margin-left:-1px;background:var(--dim)}
+
+/* Controls. .on is the main action; inside a player card it is quieter. */
+button,.button,input{font:inherit;color:inherit;border:1px solid transparent;border-radius:6px;padding:9px 16px;min-height:44px}
+button,.button{display:inline-flex;align-items:center;justify-content:center;background:var(--raise);font-weight:600;text-decoration:none;cursor:pointer}
+button:hover,.button:hover{filter:brightness(1.14)}button:active{transform:translateY(1px)}button:disabled{opacity:.6;cursor:default}
+button.on{background:var(--yellow);color:#17261c}
+input{background:var(--well);border-color:var(--line);padding:9px 10px;font-variant-numeric:tabular-nums}
+:is(button,input,a):focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+
+/* Home */
+.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:56px;align-items:center;padding:56px 0 64px}
+.lead{font-size:1.15rem;max-width:34em;margin-bottom:24px}.hero .row>*{padding-inline:22px;min-height:50px}
+.mat{--far:170px;position:relative;height:280px;border-radius:20px;background:var(--well);overflow:hidden;
+ background-image:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px calc((100% - 1px)/10));background-size:80% 14px;background-position:50% 100%;background-repeat:no-repeat}
+.mat svg{position:absolute;left:50%;top:92px;width:68px;height:124px;margin-left:-34px;animation:sweep 4.6s both}
+.mat b{position:absolute;inset:22px 0 auto;text-align:center;font:700 2.4rem/1 var(--gauge);font-variant-numeric:tabular-nums;color:var(--yellow);opacity:0;animation:show 4.6s step-end both}
+.mat b:nth-of-type(2){animation-name:show2}.mat b:nth-of-type(3){animation-name:show3}
+@keyframes sweep{0%,4%{transform:translateX(calc(-1*var(--far)))}50%{transform:translateX(var(--far));animation-timing-function:ease-in-out}
+ 54%{transform:translateX(var(--far))}70%{transform:translateX(calc(-1*var(--far)))}74%{transform:translateX(calc(-1*var(--far)))}100%{transform:none}}
+@keyframes show{0%{opacity:1}52%,100%{opacity:0}}@keyframes show2{0%{opacity:0}52%{opacity:1}72%,100%{opacity:0}}@keyframes show3{0%{opacity:0}72%,100%{opacity:1}}
+.guide{display:grid;grid-template-columns:1.6fr 1fr;gap:48px;align-items:start}
+.play{background:var(--panel);border-radius:12px;padding:28px 32px}.play ol{margin:0 0 20px;padding-left:1.3em;font-size:1.1rem}.play li{padding:4px 0 4px 6px}
+.play li::marker{color:var(--yellow);font-weight:700}.play p:last-child{margin:0}.hosting{padding-top:28px}
+
+/* Host: the code and history sit beside the players, or around them on a phone. */
+#host{display:grid;grid-template-columns:minmax(0,1fr) 348px;grid-template-areas:"bar invite" "roster invite" "roster log";grid-template-rows:auto auto 1fr;gap:16px 32px;margin-top:24px}
+.invite{grid-area:invite;background:var(--panel);border-radius:12px;padding:22px 24px 10px}.bar{grid-area:bar}.roster{grid-area:roster;min-width:0}.log{grid-area:log;padding:12px 24px 0}.log:has(ul:empty){display:none}
+/* One tile per letter: the text is a single string, so the tiles are a background repeated every letter. */
+.code{--step:min(49px,(100vw - 74px)/6);font:700 2.7rem/68px ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;letter-spacing:calc(var(--step) - 1ch);height:68px;width:calc(6*var(--step));padding-left:calc((var(--step) - 1ch)/2 - 1px);margin:6px 0 16px;white-space:nowrap;overflow:hidden;color:var(--yellow);
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect x='2' width='90%25' height='100%25' rx='7' fill='%230a2216'/%3E%3C/svg%3E") 0 0/var(--step) 100% repeat-x}
+#copy{width:100%}#end{background:none;color:var(--dim);padding:0;min-height:44px;text-align:left;text-decoration:underline;text-underline-offset:3px;font-weight:400;font-size:.9rem}
+#end[data-sure]{color:var(--bad)}.invite p{margin:14px 0 0}
+#pace{flex:1 1 100%}#seconds{width:5.5rem}
+#empty{border:2px dashed var(--line);border-radius:12px;padding:48px 24px;margin:0;text-align:center;font-size:1rem}
+
+/* Player card: name and speed, then status, then one full-width row per control. Extra rows stack on their own. */
+#players{display:grid;gap:10px}
+#players .card{background:var(--panel);border-radius:10px;padding:14px 18px 16px}
+#players .card>.row:first-child{align-items:baseline}#players .card>.row b{font-size:1.15rem}
+.big{font-weight:700;font-size:2rem;line-height:1;font-variant-numeric:tabular-nums;color:var(--dim)}.card:has(>.go) .big{color:var(--yellow)}
+#players .card>[class]:not(.row):is(.go,.dim,.warn,.bad){font-size:.95rem}
+#players .card>:is(.go,.dim,.warn,.bad)::before{content:"";display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:currentColor}
+#players .card>.warn::before{border-radius:1px}#players .card>.bad::before{border-radius:0;transform:rotate(45deg)}
+#players .card>.row:last-child{justify-content:flex-end}
+#players .on{background:var(--go);color:#0a2216}
+/* Two sliders on one track: the bar between the handles is the player's range, and the tick is normal speed. */
+.range{position:relative;height:44px;margin-top:6px}.range::before,.range::after{content:"";position:absolute;top:18px;height:8px;border-radius:4px}
+.range::before{left:0;right:0;background:var(--well)}.range::after{left:calc(14px + (100% - 28px)*var(--low));right:calc(14px + (100% - 28px)*(1 - var(--high)));background:var(--yellow)}
+.range i{position:absolute;left:50%;top:10px;width:2px;height:24px;margin-left:-1px;background:var(--dim)}
 .range input{position:absolute;z-index:1;left:0;top:0;width:100%;height:44px;min-height:0;margin:0;padding:0;border:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
-.range input:focus-visible{outline:none}.range input:focus-visible::-webkit-slider-thumb{outline:3px solid var(--go);outline-offset:2px}.range input:focus-visible::-moz-range-thumb{outline:3px solid var(--go);outline-offset:2px}
-.range input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:28px;height:28px;border-radius:50%;background:var(--card);border:3px solid var(--go);cursor:grab}
-.range input::-moz-range-thumb{box-sizing:border-box;pointer-events:auto;width:28px;height:28px;border-radius:50%;background:var(--card);border:3px solid var(--go);cursor:grab}
-.range input::-moz-range-track{background:none}.ends{display:flex;justify-content:space-between}
-ul{list-style:none;padding:0;margin:0}li{padding:5px 0;border-bottom:1px solid var(--line)}[hidden]{display:none!important}
+.range input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:28px;height:28px;border-radius:50%;background:var(--panel);border:4px solid var(--yellow);cursor:grab}
+.range input::-moz-range-thumb{box-sizing:border-box;pointer-events:auto;width:28px;height:28px;border-radius:50%;background:var(--panel);border:4px solid var(--yellow);cursor:grab}
+.range input::-moz-range-track{background:none}.range input:focus-visible{outline:none}
+.range input:focus-visible::-webkit-slider-thumb{outline:3px solid var(--ink);outline-offset:2px}.range input:focus-visible::-moz-range-thumb{outline:3px solid var(--ink);outline-offset:2px}
+.ends{display:flex;justify-content:space-between;align-items:baseline}.ends b{font-size:1rem;font-variant-numeric:tabular-nums}
+#events{list-style:none;padding:0;margin:0;max-height:420px;overflow:auto;font-size:.92rem}#events li{padding:7px 0;overflow-wrap:anywhere}#events .dim{font-variant-numeric:tabular-nums}
+#error:not(:empty){position:sticky;bottom:16px;margin:20px 0 0;padding:12px 16px;border-radius:8px;background:#5a1d1a;color:#ffe3e0}
+
+@media(max-width:860px){main{padding:16px 16px 40px}
+ .hero{grid-template-columns:1fr;gap:32px;padding:32px 0 36px}.mat{height:230px}.mat svg{top:78px;width:58px;height:106px;margin-left:-29px}.guide{grid-template-columns:1fr;gap:12px}.play{padding:22px 20px}.hosting{padding:20px}
+ #host{grid-template-columns:minmax(0,1fr);grid-template-areas:"invite" "bar" "roster" "log";grid-template-rows:none;margin-top:16px}.invite{padding:18px 20px 8px}.log{padding:12px 4px 0}.code{margin-inline:auto}
+ #startall,#stopall{flex:1}#hide{width:100%}#pace{gap:8px;font-size:.92rem}#seconds{width:4.2rem;font-size:1rem}.hero .row>*{flex:1 1 100%}#players .card{padding:14px 16px 16px}}
+@media(max-width:480px){.mat{--far:120px}#players .card>.row:last-child button{flex:1}}
+@media(prefers-reduced-motion:reduce){.mat *{animation-duration:1ms!important}}
 </style></head><body><main>
-<section id="home"><h1 class="row"><img src="/icon.svg" alt="" width="40" height="40">Sensitivity Lobby</h1>
-<div class="card"><h2 style="margin-top:0">Playing</h2>
+<header class="brand"><img src="/icon.svg" alt="" width="40" height="40">Sensitivity Lobby</header>
+<section id="home">
+<div class="hero"><div><h1>Game night, but everyone's mouse speed keeps changing</h1>
+<p class="lead">Each player runs a small Windows app. The host decides how slow and how fast it can go.</p>
+<div class="row"><button id="create" class="on">Create lobby</button><a class="button" href="https://github.com/ryan-schunk/sens-randomizer/releases/latest/download/SensRandSetup.exe">Download for Windows</a></div></div>
+<div class="mat" aria-hidden="true"><b>0.60x</b><b>1.60x</b><b>1.00x</b>
+<svg viewBox="0 0 68 124"><rect width="68" height="124" rx="34" fill="#f2f7ef"/><rect x="29" y="20" width="10" height="28" rx="5" fill="#17693a"/></svg></div></div>
+<div class="guide"><div class="play"><h2>Playing</h2>
 <ol><li>Download and run the <a href="https://github.com/ryan-schunk/sens-randomizer/releases/latest/download/SensRandSetup.exe">Windows installer</a>, then restart your PC.</li>
 <li>Open <b>Sensitivity Randomizer</b>, then create a lobby or join one with its code.</li></ol>
 <p><b>If you get a warning:</b> in Chrome, choose <b>Keep</b>. In Windows, choose <b>More info</b>, then <b>Run anyway</b>. New apps that aren't signed get these prompts. If Windows names a virus or removes the file, stop and tell your host.</p>
 <p class="dim">During setup it downloads <a href="https://github.com/RawAccelOfficial/rawaccel/releases/tag/v1.7.1" target="_blank" rel="noopener">Raw Accel</a> from its official page and installs its mouse driver, which stays loaded. Only play on servers with anti-cheat off, and uninstall it before playing games that have anti-cheat. Ctrl+Alt+F9 returns your mouse to normal at any time.</p></div>
-<div class="card"><h2 style="margin-top:0">Hosting</h2>
-<p>The app can create and run lobbies too. Use this page to host from a phone, or if you aren't playing. Only this browser can control the lobby it creates.</p>
-<button id="create" class="on">Create lobby</button></div></section>
-<section id="host" hidden><div class="row"><div class="grow"><div class="dim">Join code</div><div class="code" id="code"></div></div>
-<button id="startall" class="on">Start all</button><button id="stopall">Stop all</button></div>
-<div class="row" style="margin-top:10px"><button id="hide"></button><button id="end">Leave this page</button></div>
-<form class="row" id="pace" style="margin-top:14px"><label for="seconds" style="font-size:1rem;color:var(--ink)">New speeds every</label>
-<input id="seconds" type="number" min="3" max="3600" step="any" inputmode="decimal" style="width:6rem" required><span>seconds, for everyone</span><button class="on" id="savepace" hidden>Save</button></form>
-<div id="players"></div><p class="dim" id="empty">Waiting for players to join.</p>
-<h2>What happened</h2><ul id="events"></ul></section>
+<div class="hosting"><h2>Hosting</h2>
+<p>The app can create and run lobbies too. Use this page to host from a phone, or if you aren't playing.</p><p>Only this browser can control the lobby it creates.</p></div></div></section>
+<section id="host" hidden>
+<div class="invite"><h2>Join code</h2><div class="code" id="code"></div><button id="copy">Copy code</button>
+<p class="dim">Players enter this in the Sensitivity Randomizer app.</p><button id="end">Leave this page</button></div>
+<div class="bar row"><button id="startall" class="on">Start all</button><button id="stopall">Stop all</button><button id="hide"></button>
+<form class="row" id="pace"><label for="seconds">New speeds every</label>
+<input id="seconds" type="number" min="3" max="3600" step="any" inputmode="decimal" required><span>seconds, for everyone</span><button class="on" id="savepace" hidden>Save</button></form></div>
+<div class="roster"><div id="players"></div><p class="dim" id="empty">Waiting for players to join.</p></div>
+<div class="log"><h2>What happened</h2><ul id="events"></ul></div></section>
 <p class="bad" id="error" role="alert"></p></main>
 <script>
 const $=id=>document.getElementById(id),cards=new Map;let key=localStorage.getItem("key"),hidden=false;
+const AWAY="Can't reach the site.";
 const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-async function api(path,body){let r,j;try{r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});j=await r.json()}catch{throw Error("Can't reach the site.")}
+async function api(path,body){let r,j;try{r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});j=await r.json()}catch{throw Error(AWAY)}
  if(!r.ok){const e=Error(j.error||"Something went wrong.");e.status=r.status;throw e}return j}
 async function change(body){try{await api("change",{key,...body});$("error").textContent="";await refresh()}catch(e){$("error").textContent=e.message}}
 function show(){$("home").hidden=!!key;$("host").hidden=!key}
@@ -80,6 +142,7 @@ function card(p){const c={box:make("div","card")},top=make("div","row"),mid=make
  c.remove=make("button",null,"Remove");c.remove.onclick=()=>change({action:"remove",id:p.id});
  mid.append(c.toggle,c.remove);c.box.append(top,c.state,c.range.box,mid);$("players").append(c.box);return c}
 async function refresh(){if(!key)return;let v;const sent=performance.now()/1000;try{v=await api("view",{key});heard(sent,performance.now()/1000,v.now)}catch(e){$("error").textContent=e.message;if(e.status==403)forget();return}
+ if($("error").textContent==AWAY)$("error").textContent="";
  $("code").textContent=v.code;hidden=v.hidden;$("hide").textContent=hidden?"Players can't see their speed":"Players can see their speed";
  $("empty").hidden=v.players.length>0;const ids=new Set(v.players.map(p=>p.id));
  for(const [id,c] of cards)if(!ids.has(id)){c.box.remove();cards.delete(id)}
@@ -95,5 +158,7 @@ $("seconds").oninput=()=>$("savepace").hidden=false;
 $("pace").onsubmit=async e=>{e.preventDefault();try{await api("change",{key,action:"interval",interval:$("seconds").valueAsNumber});$("savepace").hidden=true;$("seconds").blur();$("error").textContent="";refresh()}catch(x){$("error").textContent=x.message}};
 $("hide").onclick=()=>change({action:"hidden",hidden:!hidden});
 $("end").onclick=()=>{if($("end").dataset.sure){delete $("end").dataset.sure;$("end").textContent="Leave this page";forget()}else{$("end").dataset.sure=1;$("end").textContent="Really? You can't come back to this lobby"}};
+$("copy").onclick=async()=>{let said="Copied";try{await navigator.clipboard.writeText($("code").textContent)}catch{getSelection().selectAllChildren($("code"));said="Code selected, now copy it"}
+ $("copy").textContent=said;setTimeout(()=>$("copy").textContent="Copy code",2000)};
 show();refresh();setInterval(refresh,1500);setInterval(tick,50);
 </script></body></html>
