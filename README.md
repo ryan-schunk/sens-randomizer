@@ -34,7 +34,7 @@ everyone's status and range there. The site's page does the same from a phone.
 ### Updates
 
 The installed `.exe` is a small launcher (`launcher.py`). The app itself (`sensrand/`)
-is one signed file, `SensRandUpdate.app`. It and the installer are on this repo's
+is one signed file, `SensRandUpdate.bin`. It and the installer are on this repo's
 [Releases](https://github.com/ryan-schunk/sens-randomizer/releases) page; the site only
 says which version is newest and links there.
 

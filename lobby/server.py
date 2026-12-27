@@ -410,7 +410,7 @@ def read_release(path):
 def serve(lobbies, port, host="0.0.0.0", release=None):
     if release:
         lobbies.newest = release["version"]
-        release = {"url": f"{RELEASES}/download/v{release['version']}/SensRandUpdate.app", **release}
+        release = {"url": f"{RELEASES}/download/v{release['version']}/SensRandUpdate.bin", **release}
     handler = type("LobbyHandler", (Handler,), {"lobbies": lobbies, "release": release})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True

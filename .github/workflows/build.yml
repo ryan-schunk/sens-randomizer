@@ -41,9 +41,9 @@ jobs:
         run: |
           mkdir dist | Out-Null
           $version = (git log --full-history --format=%h -- sensrand launcher.py packaging | Measure-Object).Count
-          python packaging/bundle.py $version dist/SensRandUpdate.app
+          python packaging/bundle.py $version dist/SensRandUpdate.bin
           if ($LASTEXITCODE -ne 0) { throw "Could not pack the app" }
-          copy dist/SensRandUpdate.app build/builtin.app
+          copy dist/SensRandUpdate.bin build/builtin.app
           "version=$version" >> $env:GITHUB_OUTPUT
           "runtime=$(python -c 'import launcher; print(launcher.RUNTIME)')" >> $env:GITHUB_OUTPUT
       - run: pyinstaller --noconfirm packaging/sensrand.spec
@@ -104,7 +104,7 @@ jobs:
       # A change to the site alone keeps the version, and so the release, as it was.
       - run: |
           gh release view "$TAG" >/dev/null 2>&1 && exit 0
-          gh release create "$TAG" SensRandSetup.exe SensRandUpdate.app --target "$GITHUB_SHA" --title "Version ${TAG#v}" --notes "**SensRandSetup.exe** is the installer. SensRandUpdate.app is for installed apps, which fetch it themselves."
+          gh release create "$TAG" SensRandSetup.exe SensRandUpdate.bin --target "$GITHUB_SHA" --title "Version ${TAG#v}" --notes "**SensRandSetup.exe** is the installer. SensRandUpdate.bin is for installed apps, which fetch it themselves."
   image:
     needs: [windows, release]
     runs-on: ubuntu-latest

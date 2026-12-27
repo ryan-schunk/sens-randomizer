@@ -250,7 +250,7 @@ class SiteTest(unittest.TestCase):
         link.request("GET", "/update")
         about = json.loads(link.getresponse().read())
         self.assertEqual((about["version"], about["runtime"], lobbies.newest), (7, 1, 7))
-        self.assertEqual(about["url"], launcher.RELEASES + "download/v7/SensRandUpdate.app")
+        self.assertEqual(about["url"], launcher.RELEASES + "download/v7/SensRandUpdate.bin")
         link.request("GET", "/download")
         answer = link.getresponse()
         self.assertEqual((answer.status, answer.read()), (302, b""))
