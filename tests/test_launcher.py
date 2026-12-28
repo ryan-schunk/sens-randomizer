@@ -255,4 +255,6 @@ class SiteTest(unittest.TestCase):
         answer = link.getresponse()
         self.assertEqual((answer.status, answer.read()), (302, b""))
         self.assertEqual(answer.headers["Location"], lobby_server.INSTALLER)
-        self.assertIn(lobby_server.INSTALLER, lobby_server.PAGE.read_text(encoding="utf-8"))
+        home, host = lobby_server.PAGE.read_text(encoding="utf-8").split('<section id="host"')
+        for part in home, host:  # only one of them is ever on screen
+            self.assertIn(f'href="{lobby_server.INSTALLER}"', part)
