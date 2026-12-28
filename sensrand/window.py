@@ -27,8 +27,6 @@ STATES = {"normal": ("Normal speed", SOFT, "ring"), "starting": ("Starting", SOF
           "running": ("Randomizing", GREEN, "dot"), "paused": ("Paused", YELLOW, "square"),
           "error": ("Has a problem", CORAL, "diamond"), "lost": ("Lost contact", CORAL, "diamond"),
           "stopped": ("App closed", CORAL, "diamond")}
-ROWS_HIGH = 220  # five players; more than that scroll
-
 
 def describe(client):
     """(tray color key, headline, detail) for the window and the tray tooltip."""
@@ -204,6 +202,8 @@ class Window:
         scale = root.winfo_fpixels("1i") / 96
         self.px = lambda n: max(1, round(n * scale))
         self.face = "Bahnschrift" if "Bahnschrift" in font.families(root) else "Segoe UI"
+        # Five players, or fewer on a small screen; the rest scroll.
+        self.rows_high = min(max(root.winfo_screenheight() - self.px(620), self.px(88)), self.px(220))
         root.report_callback_exception = self.crash
         root.title("Sensitivity Randomizer")
         root.configure(bg=FELT)
@@ -457,7 +457,7 @@ class Window:
 
     def fit(self, _event=None):
         tall = self.list.winfo_reqheight()
-        limit = self.px(ROWS_HIGH)
+        limit = self.rows_high
         self.view.configure(height=min(tall, limit), scrollregion=(0, 0, 1, tall))
         if tall > limit:
             self.bar.pack(side="right", fill="y")
@@ -466,7 +466,7 @@ class Window:
             self.view.yview_moveto(0)
 
     def wheel(self, event):
-        if self.list.winfo_reqheight() > self.px(ROWS_HIGH):
+        if self.list.winfo_reqheight() > self.rows_high:
             self.view.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     # --- one player ---
