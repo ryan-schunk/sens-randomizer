@@ -1,7 +1,7 @@
 # Sensitivity Randomizer
 
 Keeps changing players' mouse sensitivity, to even out FPS parties. The host picks how
-slow and how fast each player can go. It works below the game, so there is nothing to
+slow and how fast everyone can go. It works below the game, so there is nothing to
 set up per game.
 
 ## Install
@@ -30,11 +30,16 @@ removes the file, stop and tell your host.
 Open **Sensitivity Randomizer** from the Start menu. It stays in the system tray.
 
 - **Join a party:** enter your name and the join code.
-- **Host a party:** press **Create lobby** and share the code. Drag the ends of each player's
-  bar to set their range, set how often speeds change, then press **Start all**. You can also
-  host from a phone at [sens.ryanschunk.com](https://sens.ryanschunk.com).
+- **Host a party:** press **Create lobby** and share the code. Drag the ends of
+  the lit bar to set the slowest and fastest speed for everyone, set how often speeds change,
+  then press **Start all**. You can also host from a phone at
+  [sens.ryanschunk.com](https://sens.ryanschunk.com).
 - **Play alone:** create a lobby, keep the code to yourself, and press **Start all**. This
   needs an internet connection too.
+
+The app counts down to your next change, but nobody can see what it will be, the host
+included. **Mini** shrinks the window to your speed and the countdown, on top of the game;
+drag it wherever you like. Games in exclusive fullscreen cover it, so use borderless.
 
 **Ctrl+Alt+F9** pauses and resumes, including from inside a game. 1.00x is your normal speed.
 Don't click Apply in Raw Accel while the app is running; the two would overwrite each other.
@@ -64,12 +69,15 @@ Nobody needs this part to play.
 
 ## How it works
 
-- **The site** (`lobby/`) picks each player's multiplier. **The app** (`sensrand/tray.py` and
+- **The site** (`lobby/`) picks each player's multiplier, always within the lobby's one range. **The app** (`sensrand/tray.py` and
   `window.py`) checks in every second and applies it through Raw Accel's `writer.exe`. It only
   accepts numbers from 0.1 to 10, so the site can't do anything else.
-- Speeds are planned ahead (the current one and the next five, with start times), and the app
-  and the site follow the same plan by the site's clock, so they change together. The app
-  starts each change early by however long the driver takes.
+- Speeds are planned ahead with start times, and the app and the site follow the same plan by
+  the site's clock, so they change together. The app starts each change early by however long
+  the driver takes.
+- So that nobody can look ahead, the site only sends a speed shortly before it starts: 12
+  seconds to that player's own app, which has to act on it and to ride out a short
+  disconnection, and 2.5 seconds to everything that shows it. Neither is ever displayed.
 - Values are spread evenly by ratio: 0.5x is as likely as 2x. The interval can't go below
   3 seconds because the driver waits a second on every change.
 - Lost contact means nothing heard for 10 seconds. A PC that is switched off or unplugged from

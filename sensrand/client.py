@@ -124,16 +124,19 @@ def next_after(plan, when):
 def read_lobby(raw):
     """The lobby as the window shows it, or None if the site sent nonsense."""
     try:
-        return {"code": str(raw["code"]), "interval": float(raw["interval"]),
+        low, high = (float(raw[k]) for k in ("min", "max"))
+        every = float(raw["interval"])
+        if not 0 < low <= high < math.inf or not 0 < every < math.inf:
+            return None
+        return {"code": str(raw["code"]), "interval": every, "min": low, "max": high,
                 "players": [{
                     "id": str(p["id"]), "name": str(p["name"]), "state": str(p["state"]),
-                    "min": float(p["min"]), "max": float(p["max"]), "enabled": bool(p["enabled"]),
+                    "enabled": bool(p["enabled"]),
                     "host": bool(p["host"]), "you": bool(p["you"]),
                     "outdated": bool(p.get("outdated")),
                     "applied": None if p["applied"] is None else float(p["applied"]),
                     "plan": read_plan(p.get("plan") or [])}
-                    for p in raw["players"]
-                    if 0 < float(p["min"]) <= float(p["max"]) < math.inf],
+                    for p in raw["players"]],
                 "events": [(float(e["at"]), str(e["name"]), str(e["what"]))
                            for e in raw["events"]]}
     except (KeyError, TypeError, ValueError, SiteError):
@@ -158,6 +161,7 @@ class Client:
         self.site_clock = SiteClock(clock)
         self.moved = threading.Event()  # the plan may have changed
         self._plan = []          # this player's, see read_plan
+        self._next = None        # when this player's speed changes next, by the site's clock
         self._reached = -math.inf  # how far through it, by the site's clock
         self._applied = None     # last target handed to the Runner
         self._heard = 0.0
@@ -288,7 +292,7 @@ class Client:
 
     def _drop_plan(self):
         """Call with the lock held."""
-        self._plan = []
+        self._plan, self._next = [], None
         self._apply(None)
 
     def follow(self):
@@ -329,6 +333,18 @@ class Client:
             return value_at(player["plan"], self.site_clock.now()) or player["applied"]
         return player["applied"]
 
+    def countdown(self):
+        """(seconds until this player's speed changes, the share of the wait that is),
+        or None if it isn't going to."""
+        with self.lock:
+            at, lobby = self._next, self.lobby
+            if at is None or not lobby or self.paused or not self.token:
+                return None
+            left, every = at - self.site_clock.now(), lobby["interval"]
+            if left < 0:  # just changed, and the site hasn't been asked since
+                left %= every
+            return left, min(left / every, 1.0)
+
     def tick(self):
         with self.lock:
             if not self.token:
@@ -368,6 +384,9 @@ class Client:
             self.hidden = bool(answer.get("hidden"))
             self.lobby = read_lobby(answer.get("lobby")) or self.lobby
             self._plan = plan
+            following = answer.get("next")
+            self._next = following if isinstance(following, (int, float)) \
+                and math.isfinite(following) else None
             if not plan:
                 self._apply(None)
         self.moved.set()
