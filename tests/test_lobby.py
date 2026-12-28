@@ -13,8 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 from lobby import server as lobby_server
-from lobby.server import (AHEAD, CHANGE_DELAY, MAX_CREATED, MAX_LOBBIES, START_DELAY, ApiError,
-                          Lobbies, serve)
+from lobby.server import (APP_SOON, CHANGE_DELAY, MAX_CREATED, MAX_LOBBIES, SHOWN_SOON, START_DELAY,
+                          ApiError, Lobbies, serve)
 from sensrand.client import (Client, Membership, SiteClock, SiteError, next_after, post, read_plan,
                               value_at)
 from sensrand.core import Config, RandomizerError, Runner
@@ -46,12 +46,12 @@ class LobbyTest(unittest.TestCase):
     def said(self):
         return [e["what"] for e in self.site.view(self.key)["events"]]
 
-    def test_players_start_off_and_get_values_in_their_own_range(self):
+    def test_players_start_off_and_get_values_in_the_range(self):
         a = self.site.join(self.code.lower(), "Ann")["token"]
         b = self.site.join(self.code, "Bo")["token"]
         self.assertIsNone(self.check(a))
-        self.site.change(self.key, {"action": "set", "id": self.player()["id"], "min": 2,
-                                    "max": 3, "enabled": True})
+        self.site.change(self.key, {"action": "set", "id": self.player()["id"], "enabled": True})
+        self.site.change(self.key, {"action": "range", "min": 2, "max": 3})
         self.site.change(self.key, {"action": "interval", "interval": 5})
         self.assertIsNone(self.check(a))  # the first speed is still a few seconds off
         self.clock.now += START_DELAY
@@ -87,9 +87,12 @@ class LobbyTest(unittest.TestCase):
                lambda: self.site.change(a, {"action": "all", "enabled": True}),
                lambda: self.site.checkin({"token": "x", "state": "normal", "applied": 1}),
                lambda: self.site.checkin({"token": a, "state": "lost", "applied": 1}),
-               lambda: self.site.change(self.key, {"action": "set", "id": pid, "min": 3, "max": 2}),
-               lambda: self.site.change(self.key, {"action": "set", "id": pid, "max": 99}),
-               lambda: self.site.change(self.key, {"action": "set", "id": pid, "min": float("nan")}),
+               lambda: self.site.change(self.key, {"action": "range", "min": 3, "max": 2}),
+               lambda: self.site.change(self.key, {"action": "range", "min": 1, "max": 99}),
+               lambda: self.site.change(self.key, {"action": "range", "min": float("nan"), "max": 2}),
+               lambda: self.site.change(self.key, {"action": "range", "min": 1}),
+               lambda: self.site.change(a, {"action": "range", "min": 1, "max": 2}),
+               lambda: self.site.change(self.key, {"action": "set", "id": pid, "max": 0.05}),
                lambda: self.site.change(self.key, {"action": "interval", "interval": 1}),
                lambda: self.site.change(self.key, {"action": "interval"})]
         for i, call in enumerate(bad):
@@ -113,28 +116,58 @@ class LobbyTest(unittest.TestCase):
             see()
         self.assertEqual(e.exception.status, 404)
 
-    def plans(self, token):
-        """The same player's plan as their own app, another player and the host get it."""
-        reply = self.site.checkin({"token": token, "state": "running", "applied": 1})
-        shared = next(p["plan"] for p in reply["lobby"]["players"] if p["you"])
-        self.assertEqual(reply["plan"], shared)
-        self.assertEqual(reply["plan"], self.player()["plan"])
-        self.assertEqual(reply["now"], self.clock.now)
-        return json.loads(json.dumps(shared))
+    def plan(self, i=0):
+        """The whole plan, which never leaves the site."""
+        lobby = self.site.lobbies[self.code]
+        return self.site._plan(lobby, list(lobby["players"].values())[i])
 
-    def test_everyone_gets_the_same_plan_and_it_does_not_change(self):
-        a = self.site.join(self.code, "Ann")["token"]
-        self.assertEqual(self.plans(a), [])
+    def test_nobody_is_told_a_speed_until_just_before_it_starts(self):
+        a = self.site.join(self.code, "Ann", None, self.key)["token"]
+        b = self.site.join(self.code, "Bo")["token"]
         self.site.change(self.key, {"action": "all", "enabled": True})
-        plan = self.plans(a)
-        self.assertEqual([at - self.clock.now for at, _ in plan],
-                         [START_DELAY + 20 * i for i in range(AHEAD + 1)])
+        shown = own = 0
+        for _ in range(300):
+            now = self.clock.now
+            for i, token in enumerate((a, b)):
+                reply = self.site.checkin({"token": token, "state": "running", "applied": 1})
+                self.assertEqual(reply["plan"], [e for e in self.plan(i) if e[0] <= now + APP_SOON])
+                self.assertEqual(reply["next"], next(at for at, _ in self.plan(i) if at > now))
+                own += len(reply["plan"]) > 1
+                for seen in (reply["lobby"]["players"], self.site.view(self.key)["players"]):
+                    for j, p in enumerate(seen):
+                        self.assertEqual(p["plan"], [e for e in self.plan(j) if e[0] <= now + SHOWN_SOON])
+                        shown += len(p["plan"]) > 1
+            self.clock.now += 0.5
+        self.assertTrue(own and shown)  # early enough that everything can change on time
+
+    def test_the_range_holds_for_everyone_and_everyone_sees_it(self):
+        tokens = [self.site.join(self.code, n)["token"] for n in ("Ann", "Bo", "Cy")]
+        self.site.change(self.key, {"action": "all", "enabled": True})
+        self.clock.now += START_DELAY
+        for low, high in ((0.2, 5), (0.1234, 0.1234), (1.5, 1.6)):
+            self.site.change(self.key, {"action": "range", "min": low, "max": high})
+            late = self.site.join(self.code, "Late")["token"]
+            self.site.change(self.key, {"action": "all", "enabled": True})
+            for i in range(len(tokens)):
+                self.assertTrue(all(low <= v <= high for _, v in self.plan(i)[1:]))
+            self.assertTrue(all(low <= v <= high for _, v in self.plan(len(tokens))))
+            tokens.append(late)
+            lobby = self.site.checkin({"token": late, "state": "normal", "applied": 1})["lobby"]
+            view = self.site.view(self.key)
+            self.assertEqual((lobby["min"], lobby["max"], view["min"], view["max"]), (low, high) * 2)
+
+    def test_the_plan_does_not_change_and_keeps_its_beat(self):
+        a = self.site.join(self.code, "Ann")["token"]
+        self.assertEqual(self.plan(), [])
+        self.site.change(self.key, {"action": "all", "enabled": True})
+        plan = self.plan()
+        self.assertEqual([at - self.clock.now for at, _ in plan[:4]], [START_DELAY + 20 * i for i in range(4)])
         self.clock.now += START_DELAY + 20 * 2.5
-        later = self.plans(a)
+        later = self.plan()
         self.assertEqual(later[:4], plan[2:])
-        self.assertEqual(len(later), AHEAD + 1)
+        self.assertEqual(len(later), len(plan))
         self.clock.now += 1000  # nobody asked; it picks up on the same beat
-        plan = self.plans(a)
+        plan = self.plan()
         self.assertEqual((plan[0][0] - later[0][0]) % 20, 0)
         self.assertTrue(plan[0][0] <= self.clock.now < plan[1][0])
         self.site.change(self.key, {"action": "hidden", "hidden": True})
@@ -145,14 +178,14 @@ class LobbyTest(unittest.TestCase):
         self.assertEqual(self.player()["plan"], [])
 
     def test_new_settings_keep_the_current_speed_until_the_new_plan_starts(self):
-        a = self.site.join(self.code, "Ann")["token"]
+        self.site.join(self.code, "Ann")
         self.site.change(self.key, {"action": "all", "enabled": True})
         self.site.change(self.key, {"action": "interval", "interval": 7})
-        self.assertEqual([at - self.clock.now for at, _ in self.plans(a)[:2]], [4, 11])
+        self.assertEqual([at - self.clock.now for at, _ in self.plan()[:2]], [4, 11])
         self.clock.now += 5
-        before = self.plans(a)
-        self.site.change(self.key, {"action": "set", "id": self.player()["id"], "min": 3, "max": 4})
-        after = self.plans(a)
+        before = self.plan()
+        self.site.change(self.key, {"action": "range", "min": 3, "max": 4})
+        after = self.plan()
         self.assertEqual(after[0], before[0])
         self.assertEqual([at - self.clock.now for at, _ in after[1:3]], [CHANGE_DELAY, CHANGE_DELAY + 7])
         self.assertTrue(all(3 <= v <= 4 for _, v in after[1:]))
@@ -164,15 +197,21 @@ class LobbyTest(unittest.TestCase):
         self.assertEqual(see()["players"][0]["interval"], 20)
         self.site.change(self.key, {"action": "set", "id": self.player()["id"], "min": 1,
                                     "max": 2, "interval": 9})
-        self.assertEqual((see()["interval"], self.player()["max"]), (9, 2))
+        lobby = see()
+        self.assertEqual((lobby["interval"], lobby["min"], lobby["max"]), (9, 1, 2))
+        self.assertEqual((lobby["players"][0]["min"], lobby["players"][0]["max"]), (1, 2))
+        self.site.change(self.key, {"action": "all", "enabled": True})
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "s.json"
             old = json.loads(json.dumps(self.site.lobbies))
-            del old[self.code]["interval"]
-            old[self.code]["players"][a]["interval"] = 45.0
+            for k in ("interval", "min", "max"):
+                del old[self.code][k]
+            old[self.code]["players"][a].update(interval=45.0, min=6, max=7, plan=[[self.clock.now, 6.5]])
             path.write_text(json.dumps(old))
             self.site = Lobbies(path, self.clock)
-            self.assertEqual(see()["interval"], 20)
+            lobby = see()
+            self.assertEqual((lobby["interval"], lobby["min"], lobby["max"]), (20, 0.6, 1.6))
+            self.assertTrue(all(0.6 <= v <= 1.6 for _, v in self.plan()))
 
     def test_creating_is_limited_per_visitor(self):
         for _ in range(MAX_CREATED):
@@ -203,10 +242,12 @@ class LobbyTest(unittest.TestCase):
             made = self.site.create()
             self.key = made["key"]
             a = self.site.join(made["code"], "Ann")["token"]
-            self.site.change(self.key, {"action": "set", "id": self.player()["id"], "max": 3})
+            self.site.change(self.key, {"action": "range", "min": 2, "max": 3})
+            self.site.change(self.key, {"action": "all", "enabled": True})
             self.site = Lobbies(path, self.clock)
             self.assertEqual(self.site.join(made["code"], "Anna", a)["token"], a)
-            self.assertEqual((self.player()["name"], self.player()["max"]), ("Anna", 3))
+            self.assertEqual((self.player()["name"], self.player()["enabled"]), ("Anna", True))
+            self.assertEqual(self.site.view(self.key)["max"], 3)
             self.clock.now += 25 * 3600
             with self.assertRaises(ApiError):
                 self.site.view(self.key)
@@ -251,7 +292,8 @@ class SyncTest(Case):
         client.join("Ann", made["code"])
         lobbies.change(made["key"], {"action": "interval", "interval": 3})
         lobbies.change(made["key"], {"action": "all", "enabled": True})
-        plan = lobbies.view(made["key"])["players"][0]["plan"]
+        lobby = lobbies.lobbies[made["code"]]
+        plan = lobbies._plan(lobby, next(iter(lobby["players"].values())))
         wait_for(lambda: len(self.writes()) >= 5, 20)  # the original, then four speeds
         times = [float(t) + skew for t in (self.ra / "times.log").read_text().split()]
         for (at, value), wrote, when in zip(plan, self.writes()[1:], times[1:]):
@@ -259,6 +301,11 @@ class SyncTest(Case):
             # The first is timed from a guess at how long writing takes, the rest from measuring.
             self.assertLess(abs(when - at), 0.7 if at == plan[0][0] else 0.35, f"{value} landed {when - at:+.2f} s off")
         print("\nlanded (s):", [round(w - p[0], 2) for p, w in zip(plan, times[1:])])
+        left, share = client.countdown()
+        self.assertTrue(0 <= left <= 3 and abs(share - left / 3) < 0.01)
+        self.assertLess(abs((client.site_clock.now() + left - plan[0][0] + 1.5) % 3 - 1.5), 0.1)
+        client.toggle()
+        self.assertIsNone(client.countdown())
         me = client.lobby["players"][0]
         self.assertEqual(client.speed_of(me), value_at(me["plan"], client.site_clock.now()))
 
@@ -301,8 +348,8 @@ class EndToEnd(Case):
         return self.lobbies.view(self.key)["players"][0]
 
     def enable(self, on=True, value=2.0):
-        self.lobbies.change(self.key, {"action": "set", "id": self.player()["id"], "min": value,
-                                       "max": value, "enabled": on})
+        self.lobbies.change(self.key, {"action": "range", "min": value, "max": value})
+        self.lobbies.change(self.key, {"action": "set", "id": self.player()["id"], "enabled": on})
 
     def test_follows_the_site(self):
         client = self.client()
@@ -369,7 +416,8 @@ class EndToEnd(Case):
         wait_for(lambda: client.lobby)
         me = client.lobby["players"][0]
         self.assertTrue(me["you"] and me["host"])
-        client.change(action="set", id=me["id"], min=2, max=2, enabled=True)
+        client.change(action="range", min=2, max=2)
+        client.change(action="set", id=me["id"], enabled=True)
         wait_for(lambda: client.lobby["players"][0]["applied"] == 2)
         client.quit()
         self.assertTrue(client.runner.join(5))

@@ -68,10 +68,10 @@ jobs:
       - name: Open the installed app in a lobby, and update it
         timeout-minutes: 5
         env: {UPDATE_KEY: "${{ secrets.UPDATE_KEY }}"}
-        run: python packaging/smoke.py "$env:ProgramFiles\SensitivityRandomizer\SensRand.exe" screenshot.png
+        run: python packaging/smoke.py "$env:ProgramFiles\SensitivityRandomizer\SensRand.exe" screenshot.png screenshot-mini.png
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: screenshot, path: screenshot.png, if-no-files-found: ignore}
+        with: {name: screenshot, path: "screenshot*.png", if-no-files-found: ignore}
       - name: Scan with Microsoft Defender
         shell: pwsh
         timeout-minutes: 8

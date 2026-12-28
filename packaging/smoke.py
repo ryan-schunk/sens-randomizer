@@ -1,7 +1,7 @@
 """Opens the installed app in a lobby full of made-up players, checks that it and
 its guardian talk to the site, and takes a screenshot. Then has the site offer it good,
 broken and forged updates. Used by the build, on Windows.
-Usage: python packaging/smoke.py <SensRand.exe> <screenshot.png>"""
+Usage: python packaging/smoke.py <SensRand.exe> <screenshot.png> <screenshot of the mini window.png>"""
 import json
 import os
 import subprocess
@@ -43,11 +43,9 @@ state.mkdir(exist_ok=True)
 (state / "config.json").write_text(json.dumps({"site": site, "name": "Alex", "code": code}))
 (state / "lobby.json").write_text(json.dumps({"site": site, "token": token, "app": "", "key": key}))
 bots = []
-for name, status, low, high in (("Sam", "running", 1.4, 2.25), ("Marcus", "running", .5, .8),
-                                ("Jo", "paused", .6, 1.6), ("Dee", "normal", .6, 1.6)):
+for name, status in (("Sam", "running"), ("Marcus", "running"), ("Jo", "paused"), ("Dee", "normal")):
     bot = lobbies.join(code, name)["token"]
-    lobbies.lobbies[code]["players"][bot].update(min=low, max=high,
-                                                 enabled=status != "normal")
+    lobbies.lobbies[code]["players"][bot].update(enabled=status != "normal")
     bots.append((bot, status))
 
 
@@ -105,7 +103,11 @@ def try_app(expected, screenshot=None):
 
 
 try:
-    try_app(built_in)
+    config = json.loads((state / "config.json").read_text())
+    (state / "config.json").write_text(json.dumps({**config, "mini": True}))
+    try_app(built_in, sys.argv[3])
+    config = json.loads((state / "config.json").read_text())
+    (state / "config.json").write_text(json.dumps({**config, "mini": False}))
     offer(pack(built_in + 1, key_pem))
     try_app(built_in + 1, sys.argv[2])
     offer(pack(built_in + 2, key_pem, replace={"sensrand/window.py": b"raise ImportError('broken on purpose')"}))

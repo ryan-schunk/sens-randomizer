@@ -82,6 +82,8 @@ class Config:
     site: str = "https://sens.ryanschunk.com"  # lobby mode only, as are these:
     name: str = ""
     code: str = ""
+    on_top: bool = True
+    mini: bool = False
 
     def validate(self):
         for v in (self.min_multiplier, self.max_multiplier, self.interval_seconds):

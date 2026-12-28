@@ -2,7 +2,8 @@
 
 Standard library only. The apps check in about once a second; there is no push.
 Speeds are picked ahead of time, each with the moment it starts, so the apps and the
-pages showing them all switch together instead of waiting to hear about it.
+pages showing them all switch together instead of waiting to hear about it. Nobody may
+know what is coming, so a speed is only sent out just before it starts.
 """
 import hmac
 import json
@@ -23,6 +24,9 @@ LOBBY_LIFETIME = 24 * 3600
 AHEAD = 5                 # speeds planned after the current one
 START_DELAY = 4           # seconds for the app to hear, check it can restore, and write
 CHANGE_DELAY = 3          # the same without the check
+APP_SOON = 12             # how early a player's app gets a speed: enough to outlast LOST_AFTER
+SHOWN_SOON = 2.5          # and everything that shows it: enough for the slowest poll
+DEFAULTS = {"interval": 20.0, "min": 0.6, "max": 1.6}
 MAX_LOBBIES, MAX_PLAYERS, MAX_EVENTS = 200, 32, 60
 MAX_CREATED = 10          # lobbies per visitor per minute
 MAX_BODY = 4096
@@ -68,8 +72,12 @@ class Lobbies:
                 self.lobbies = json.loads(path.read_text(encoding="utf-8"))
             except ValueError:
                 log.exception("ignoring damaged state file")
-            for lobby in self.lobbies.values():  # saved when each player had an interval
-                lobby.setdefault("interval", 20.0)
+            for lobby in self.lobbies.values():
+                if "min" not in lobby:  # saved when each player had their own settings
+                    for p in lobby["players"].values():
+                        p["plan"] = []
+                for k, v in DEFAULTS.items():
+                    lobby.setdefault(k, v)
 
     def _save(self):
         if self.path:
@@ -113,7 +121,7 @@ class Lobbies:
             while not code or code in self.lobbies:
                 code = "".join(secrets.choice(CODE_LETTERS) for _ in range(6))
             key = secrets.token_urlsafe(24)
-            self.lobbies[code] = {"key": key, "used": now, "hidden": False, "interval": 20.0,
+            self.lobbies[code] = {"key": key, "used": now, "hidden": False, **DEFAULTS,
                                   "players": {}, "events": []}
             self._save()
             return {"code": code, "key": key}
@@ -130,10 +138,11 @@ class Lobbies:
     def view(self, key):
         with self.lock:
             code, lobby = self._hosted(key)
-            shown = ("id", "name", "state", "error", "min", "max", "enabled", "applied")
+            shown = ("id", "name", "state", "error", "enabled", "applied")
             return {"code": code, "hidden": lobby["hidden"], "now": self.clock(),
-                    "interval": lobby["interval"],
-                    "players": [{**{k: p[k] for k in shown}, "plan": self._plan(lobby, p),
+                    "interval": lobby["interval"], "min": lobby["min"], "max": lobby["max"],
+                    "players": [{**{k: p[k] for k in shown},
+                                 "plan": self._plan(lobby, p, SHOWN_SOON),
                                  "outdated": self._outdated(p)}
                                 for p in lobby["players"].values()],
                     "events": lobby["events"][::-1]}
@@ -151,6 +160,8 @@ class Lobbies:
                 lobby["hidden"] = bool(body.get("hidden"))
             elif action == "interval":
                 self._pace(lobby, body.get("interval"))
+            elif action == "range":
+                self._range(lobby, body.get("min"), body.get("max"))
             elif action in ("set", "remove"):
                 token, p = next(((t, p) for t, p in lobby["players"].items()
                                  if p["id"] == body.get("id")), (None, None))
@@ -159,9 +170,13 @@ class Lobbies:
                 if action == "remove":
                     del lobby["players"][token]
                 else:
-                    self._set(lobby, p, body)
-                    if "interval" in body:  # apps from before it was one setting for everyone
+                    # Apps from before these were one setting for everyone.
+                    if "min" in body or "max" in body:
+                        self._range(lobby, body.get("min", lobby["min"]), body.get("max", lobby["max"]))
+                    if "interval" in body:
                         self._pace(lobby, body["interval"])
+                    if "enabled" in body:
+                        self._enable(lobby, p, bool(body["enabled"]))
             else:
                 raise ApiError(400, "Unknown action.")
             self._save()
@@ -174,16 +189,16 @@ class Lobbies:
             for p in lobby["players"].values():
                 self._replan(lobby, p)
 
-    def _set(self, lobby, p, body):
-        low = number(body.get("min", p["min"]), MIN_MULTIPLIER, MAX_MULTIPLIER, "Min")
-        high = number(body.get("max", p["max"]), MIN_MULTIPLIER, MAX_MULTIPLIER, "Max")
+    def _range(self, lobby, low, high):
+        """Every speed of every player is picked from this range."""
+        low = number(low, MIN_MULTIPLIER, MAX_MULTIPLIER, "Min")
+        high = number(high, MIN_MULTIPLIER, MAX_MULTIPLIER, "Max")
         if low > high:
             raise ApiError(400, "Min can't be larger than max.")
-        if (low, high) != (p["min"], p["max"]):
-            p.update(min=low, max=high)
-            self._replan(lobby, p)
-        if "enabled" in body:
-            self._enable(lobby, p, bool(body["enabled"]))
+        if (low, high) != (lobby["min"], lobby["max"]):
+            lobby.update(min=low, max=high)
+            for p in lobby["players"].values():
+                self._replan(lobby, p)
 
     def _enable(self, lobby, p, enabled):
         if enabled != p["enabled"]:
@@ -192,28 +207,29 @@ class Lobbies:
 
     # --- the plan: [[when it starts, speed], ...], the current one first ---
 
-    def _pick(self, p):
+    def _pick(self, lobby):
         # Even on a ratio scale, so 0.5x is as likely as 2x.
-        pick = math.exp(self.rng.uniform(math.log(p["min"]), math.log(p["max"])))
-        return round(min(max(pick, p["min"]), p["max"]), 3)
+        low, high = lobby["min"], lobby["max"]
+        pick = math.exp(self.rng.uniform(math.log(low), math.log(high)))
+        return min(max(round(pick, 3), low), high)
 
-    def _plan(self, lobby, p):
-        """Brings a player's plan up to date and returns a copy, since replies are
-        turned into text after the lock is let go."""
+    def _plan(self, lobby, p, soon=math.inf):
+        """Brings a player's plan up to date and returns the part starting within `soon`
+        seconds. It is a copy, since replies are turned into text after the lock is let go."""
         now, every, plan = self.clock(), lobby["interval"], p.setdefault("plan", [])
         if not p["enabled"]:
             plan.clear()
             return []
         if not plan:
-            plan.append([round(now + START_DELAY, 3), self._pick(p)])
+            plan.append([round(now + START_DELAY, 3), self._pick(lobby)])
         missed = int((now - plan[-1][0]) // every)
         if missed > 0:  # nobody asked for a while; keep to the same beat
-            plan[:] = [[round(plan[-1][0] + missed * every, 3), self._pick(p)]]
+            plan[:] = [[round(plan[-1][0] + missed * every, 3), self._pick(lobby)]]
         while len(plan) > 1 and plan[1][0] <= now:
             del plan[0]
         while len(plan) <= AHEAD:
-            plan.append([round(plan[-1][0] + every, 3), self._pick(p)])
-        return [list(e) for e in plan]
+            plan.append([round(plan[-1][0] + every, 3), self._pick(lobby)])
+        return [list(e) for e in plan if e[0] <= now + soon]
 
     def _replan(self, lobby, p):
         """New speeds for new settings. The current one stays until the first starts."""
@@ -221,7 +237,7 @@ class Lobbies:
         if plan:
             current = [e for e in plan if e[0] <= now]
             start = now + CHANGE_DELAY if current else max(now + CHANGE_DELAY, plan[0][0])
-            p["plan"] = current + [[round(start, 3), self._pick(p)]]
+            p["plan"] = current + [[round(start, 3), self._pick(lobby)]]
             self._plan(lobby, p)
 
     def _outdated(self, p):
@@ -244,7 +260,7 @@ class Lobbies:
                     raise ApiError(429, "That lobby is full.")
                 token = secrets.token_urlsafe(24)
                 p = lobby["players"][token] = {
-                    "id": secrets.token_hex(4), "min": 0.6, "max": 1.6,
+                    "id": secrets.token_hex(4),
                     "enabled": False, "plan": []}
             host = isinstance(key, str) and hmac.compare_digest(key.encode(), lobby["key"].encode())
             p.update(name=name, state="normal", error="", applied=1.0, seen=now, host=host)
@@ -284,8 +300,10 @@ class Lobbies:
             p.update(state=state, error=error, applied=applied, seen=now, version=version)
             lobby["used"] = now
             plan = self._plan(lobby, p)
-            # "target" is for apps from before there was a plan.
-            return {"now": now, "plan": plan, "newest": self.newest,
+            following = next((at for at, _ in plan if at > now), None)
+            plan = [e for e in plan if e[0] <= now + APP_SOON]
+            # "next" is only when, never what. "target" is for apps from before there was a plan.
+            return {"now": now, "plan": plan, "next": following, "newest": self.newest,
                     "target": plan[0][1] if plan and plan[0][0] <= now else None,
                     "hidden": lobby["hidden"], "lobby": self._roster(lobby, p)}
 
@@ -294,14 +312,15 @@ class Lobbies:
         code = next(c for c, l in self.lobbies.items() if l is lobby)
         players = []
         for p in lobby["players"].values():
-            shown = {k: p[k] for k in ("id", "name", "state", "min", "max", "enabled")}
+            shown = {k: p[k] for k in ("id", "name", "state", "enabled")}
             live = p["state"] in STATES and not lobby["hidden"]
-            shown["interval"] = lobby["interval"]  # apps from before it was shared need it here
+            shown.update({k: lobby[k] for k in DEFAULTS})  # where apps from before these were shared look
             players.append({**shown, "host": p.get("host", False), "you": p is me,
                             "outdated": self._outdated(p),
                             "applied": p["applied"] if live else None,
-                            "plan": self._plan(lobby, p) if live else []})
-        return {"code": code, "interval": lobby["interval"], "players": players, "events": lobby["events"][:-6:-1]}
+                            "plan": self._plan(lobby, p, SHOWN_SOON) if live else []})
+        return {"code": code, **{k: lobby[k] for k in DEFAULTS}, "players": players,
+                "events": lobby["events"][:-6:-1]}
 
     def stopped(self, token, reason):
         if reason not in STOPPED:
