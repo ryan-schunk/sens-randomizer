@@ -211,7 +211,6 @@ class Window:
         root.protocol("WM_DELETE_WINDOW", root.withdraw)  # stays in the tray
         self.hotkey_error = hotkey.listen(client.config.hotkey, lambda: self.actions.put("toggle"))
         self.build()
-        self.pin(client.config.on_top)
         if client.config.mini and client.token:
             self.set_mini(True)
         self.tray = make_tray(self.actions)
@@ -279,8 +278,6 @@ class Window:
         self.acts = acts = tk.Frame(page, bg=FELT)
         acts.pack(fill="x", pady=px(10))
         self.button(acts, "Mini", lambda: self.set_mini(True)).pack(side="right")
-        self.pin_button = self.button(acts, "", lambda: self.pin(not self.client.config.on_top))
-        self.pin_button.pack(side="right", padx=px(4))
         self.pause = self.button(acts, "", self.client.toggle)
         self.pause.pack(side="left", fill="x", expand=True)
 
@@ -345,15 +342,8 @@ class Window:
         self.root.overrideredirect(mini)
         self.swap(self.page, not mini, fill="both")
         self.swap(self.small, mini)
-        self.root.attributes("-topmost", mini or self.client.config.on_top)
+        self.root.attributes("-topmost", mini)
         self.root.deiconify()
-
-    def pin(self, on_top):
-        if on_top != self.client.config.on_top:
-            self.client.config.on_top = on_top
-            self.save_config()
-        self.root.attributes("-topmost", on_top)
-        self.pin_button.config(text="Unpin" if on_top else "Pin on top")
 
     def save_config(self):
         try:
