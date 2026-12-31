@@ -7,6 +7,7 @@ limits. Each change starts early enough to land on its moment by the site's cloc
 import json
 import logging
 import math
+import re
 import threading
 import time
 import urllib.error
@@ -80,6 +81,12 @@ def report_killed(store, session):
         post(member["site"], "/api/stopped", {"token": member["token"], "reason": "killed"})
         if Membership(store).read() == member:  # else the app was opened again
             Membership(store).write(member["site"], member["token"], "", member.get("key"))
+
+
+def for_others(error):
+    """An error as the rest of the lobby may see it. A file's path often holds the
+    person's Windows user name, so everything from a path on is left out."""
+    return re.sub(r"""[\s:"'(]*(?<![A-Za-z])(?:[A-Za-z]:[\\/]|\\\\).*""", " (see app.log)", error, flags=re.S)
 
 
 class SiteClock:
@@ -277,7 +284,7 @@ class Client:
             state = "paused"
         else:
             state = "running" if s.state == "running" else "normal"
-        return {"token": self.token, "state": state, "applied": s.multiplier, "error": s.error,
+        return {"token": self.token, "state": state, "applied": s.multiplier, "error": for_others(s.error),
                 "version": self.version}
 
     def _apply(self, target):
