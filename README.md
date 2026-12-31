@@ -84,6 +84,9 @@ Nobody needs this part to play.
   the network can only show as that.
 - Anyone can create a lobby. The join code only lets people join; the app or browser that
   created the lobby holds the key that controls it.
+- When something goes wrong, the lobby sees the error without any file paths, since those often
+  hold a Windows user name. The full error stays in `app.log` on that PC.
+- Behind a proxy that sets `X-Forwarded-Proto`, the site only works over https.
 - "Normal speed" means Raw Accel's `settings.json`, which is only read, never changed.
   `writer.exe` can't read the driver's live settings, so if those differed from the file,
   restoring applies the file. Only each profile's `Output DPI` is scaled, so existing
@@ -103,6 +106,9 @@ says which version is newest and links there.
   if not, or if the site doesn't answer, it runs what it has. It never updates while open.
 - A version that crashes before its window has been up for two seconds is dropped, and
   the one before it runs. See `launcher.log` in `%LOCALAPPDATA%\sensitivity-randomizer`.
+- The key is only given to the build's `sign` job, which installs nothing. The outside packages
+  and actions the build uses are pinned to exact versions (`packaging/requirements.txt`,
+  `packaging/build-tools.txt` and `build.yml`), so they only change when someone changes them.
 - Merging to `main` publishes a release. The version number goes up only when `sensrand/`,
   `launcher.py` or `packaging/` changes.
 - Updates are signed with the `UPDATE_KEY` GitHub secret. The launcher refuses anything

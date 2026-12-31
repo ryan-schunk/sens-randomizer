@@ -15,7 +15,7 @@ from unittest import mock
 from lobby import server as lobby_server
 from lobby.server import (APP_SOON, CHANGE_DELAY, MAX_CREATED, MAX_LOBBIES, SHOWN_SOON, START_DELAY,
                           ApiError, Lobbies, serve)
-from sensrand.client import (Client, Membership, SiteClock, SiteError, next_after, post, read_plan,
+from sensrand.client import (Client, Membership, SiteClock, SiteError, for_others, next_after, post, read_plan,
                               value_at)
 from sensrand.core import Config, RandomizerError, Runner
 
@@ -310,6 +310,28 @@ class SyncTest(Case):
         self.assertEqual(client.speed_of(me), value_at(me["plan"], client.site_clock.now()))
 
 
+class PrivacyTest(unittest.TestCase):
+    def test_errors_reach_the_lobby_without_paths(self):
+        user = r"C:\Users\Sam Jones\Raw Accel\settings.json"
+        errors = [f"Unexpected error: {PermissionError(13, 'Permission denied', user)!r}",
+                  f"Could not run Raw Accel's writer.exe: {PermissionError(13, 'Permission denied', user)}",
+                  f"Could not restore: {user} is missing", r"Can't open \\\\pc\Sam Jones\x",
+                  "Can't open d:/Sam Jones/x"]
+        for clean in (for_others, lobby_server.without_paths):
+            for error in errors:
+                self.assertNotIn("Sam", clean(error))
+                self.assertNotIn("Jones", clean(error))
+                self.assertGreater(len(clean(error).split(" (see app.log)")[0]), 9, error)
+            plain = "writer.exe not found. Choose the folder you extracted Raw Accel into."
+            self.assertEqual(clean(plain), plain)
+            self.assertEqual(clean("Can't reach https://x.y/z"), "Can't reach https://x.y/z")
+        lobbies = Lobbies()
+        made = lobbies.create()
+        token = lobbies.join(made["code"], "Al")["token"]
+        lobbies.checkin({"token": token, "state": "error", "applied": 1.0, "error": errors[0]})
+        self.assertNotIn("Jones", json.dumps(lobbies.view(made["key"])))
+
+
 class EndToEnd(Case):
     """Real HTTP and real Runners; only the driver is fake."""
 
@@ -463,6 +485,24 @@ class EndToEnd(Case):
         with self.assertRaises(SiteError):
             post(self.url, "/api/nothing", {})
         self.assertIn(post(self.url, "/api/create", {})["code"], self.lobbies.lobbies)
+
+    def test_the_public_site_insists_on_https(self):
+        import http.client
+        def ask(method, path, proto, body=None):
+            c = http.client.HTTPConnection(self.url[7:])
+            self.addCleanup(c.close)
+            c.request(method, path, body, {"X-Forwarded-Proto": proto, "Host": "sens.example"})
+            r = c.getresponse()
+            r.read()
+            return r
+        r = ask("GET", "/update?a=1", "http")
+        self.assertEqual((r.status, r.headers["Location"]), (301, "https://sens.example/update?a=1"))
+        self.assertIsNone(r.headers["Strict-Transport-Security"])
+        self.assertEqual(ask("POST", "/api/create", "http", "{}").status, 400)
+        self.assertEqual(len(self.lobbies.lobbies), 1)
+        self.assertEqual(ask("POST", "/api/create", "https", "{}").status, 200)
+        r = ask("GET", "/", "https")
+        self.assertEqual((r.status, r.headers["Strict-Transport-Security"]), (200, "max-age=31536000"))
 
     @unittest.skipIf(os.name == "nt", "uses SIGKILL")
     def test_a_killed_app_is_restored_and_reported(self):

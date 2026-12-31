@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import random
+import re
 import secrets
 import threading
 import time
@@ -56,6 +57,11 @@ def text(value, limit, name):
     if not value:
         raise ApiError(400, f"{name} is missing.")
     return value
+
+
+def without_paths(error):
+    """Apps up to version 3 sent file paths, which often hold a Windows user name."""
+    return re.sub(r"""[\s:"'(]*(?<![A-Za-z])(?:[A-Za-z]:[\\/]|\\\\).*""", " (see app.log)", error, flags=re.S)
 
 
 class Lobbies:
@@ -281,7 +287,7 @@ class Lobbies:
             raise ApiError(400, "Unknown state.")
         applied = number(body.get("applied"), MIN_MULTIPLIER, MAX_MULTIPLIER, "Applied")
         error = body.get("error")
-        error = " ".join(error.split())[:200] if isinstance(error, str) else ""
+        error = without_paths(" ".join(error.split()))[:200] if isinstance(error, str) else ""
         version = body.get("version")
         version = version if type(version) is int and 0 <= version < 10**9 else 0
         with self.lock:
@@ -355,13 +361,22 @@ class Handler(BaseHTTPRequestHandler):
                      ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
                      ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), *extra]:
             self.send_header(k, v)
+        if self.headers.get("X-Forwarded-Proto") == "https":  # browsers then stop trying http
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def insecure(self):
+        """Came to the public site over http://. Only the proxy in front of it says so;
+        a site at home has no certificate, so there http is fine."""
+        return self.headers.get("X-Forwarded-Proto") == "http"
+
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path == "/":
+        if self.insecure() and self.headers.get("Host"):
+            self.reply(301, b"", extra=[("Location", f"https://{self.headers['Host']}{self.path}")])
+        elif path == "/":
             self.reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/icon.svg":
             self.reply(200, ICON.read_bytes(), "image/svg+xml")
@@ -389,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(size))
             except ValueError:
                 body = None
+            if self.insecure():
+                raise ApiError(400, "Use https:// at the start of the server address.")
             if not isinstance(body, dict):
                 raise ApiError(400, "Expected JSON.")
             calls = {

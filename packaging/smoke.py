@@ -1,7 +1,8 @@
 """Opens the installed app in a lobby full of made-up players, checks that it and
 its guardian talk to the site, and takes a screenshot. Then has the site offer it good,
 broken and forged updates. Used by the build, on Windows.
-Usage: python packaging/smoke.py <SensRand.exe> <screenshot.png> <screenshot of the mini window.png>"""
+Usage: python packaging/smoke.py <SensRand.exe> <screenshot.png> <screenshot of the mini window.png>
+    <folder of updates from bundle.py>"""
 import json
 import os
 import subprocess
@@ -14,7 +15,6 @@ from PIL import ImageGrab
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import launcher
-from bundle import pack
 from lobby.server import Lobbies, serve
 
 lobbies = Lobbies()
@@ -74,12 +74,11 @@ def wait(what, check):
 threading.Thread(target=play, daemon=True).start()
 lobbies.lobbies[code]["players"][token]["state"] = "stopped"
 built_in = launcher.read_about(Path("build/builtin.app").read_bytes())[0]
-key_pem = os.environ["UPDATE_KEY"]
 
 
-def offer(data):
+def offer(name):
     global offered
-    offered = data
+    offered = data = (Path(sys.argv[4]) / name).read_bytes()
     version, runtime = launcher.read_about(data)
     Site.release = {"version": version, "runtime": runtime, "url": site + "/offered"}
     lobbies.newest = version
@@ -108,15 +107,13 @@ try:
     try_app(built_in, sys.argv[3])
     config = json.loads((state / "config.json").read_text())
     (state / "config.json").write_text(json.dumps({**config, "mini": False}))
-    offer(pack(built_in + 1, key_pem))
+    offer("good.bin")
     try_app(built_in + 1, sys.argv[2])
-    offer(pack(built_in + 2, key_pem, replace={"sensrand/window.py": b"raise ImportError('broken on purpose')"}))
+    offer("broken.bin")
     try_app(built_in + 1)
-    forged = bytearray(pack(built_in + 3, key_pem))
-    forged[100] ^= 1
-    offer(bytes(forged))
+    offer("forged.bin")
     try_app(built_in + 1)
-    offer(pack(built_in + 4, key_pem))
+    offer("newer.bin")
     try_app(built_in + 4)
 finally:
     print((state / "launcher.log").read_text())

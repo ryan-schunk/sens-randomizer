@@ -3,22 +3,42 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions: {contents: read}
+# Actions are pinned to exact commits, because a tag can be moved to other code.
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - run: python3 -m unittest
-  windows:
+  # The only job that gets the key. It installs nothing, so no outside package can take it.
+  sign:
     needs: test
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     outputs:
       version: "${{ steps.pack.outputs.version }}"
       runtime: "${{ steps.pack.outputs.runtime }}"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with: {fetch-depth: 0}  # the version is counted from the history
-      - uses: actions/setup-python@v5
+      # Goes up only when what people install changes, not for a change to the site alone.
+      - name: Pack and sign the app
+        id: pack
+        env: {UPDATE_KEY: "${{ secrets.UPDATE_KEY }}"}
+        run: |
+          mkdir dist
+          version=$(git log --full-history --format=%h -- sensrand launcher.py packaging | wc -l)
+          python3 packaging/bundle.py "$version" dist/SensRandUpdate.bin test-updates
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "runtime=$(python3 -c 'import launcher; print(launcher.RUNTIME)')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with: {name: signed, path: "dist\ntest-updates", if-no-files-found: error, retention-days: 1}
+  windows:
+    needs: sign
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with: {python-version: "3.13"}
       - run: python -m unittest
       - run: mkdir build
@@ -31,23 +51,13 @@ jobs:
           if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") { throw "Unexpected signature on vc_redist" }
       # The ready-made launcher is shared with every other PyInstaller program, malware
       # included, so antivirus tends to flag it. This compiles our own.
-      - run: pip install --no-cache-dir --no-binary pyinstaller pyinstaller==6.* pystray==0.19.* pillow
+      - run: "pip install --no-cache-dir --require-hashes --only-binary :all: -r packaging/build-tools.txt"
+      - run: pip install --no-cache-dir --require-hashes --no-binary pyinstaller --no-build-isolation -r packaging/requirements.txt
         env: {PYINSTALLER_COMPILE_BOOTLOADER: "1"}
-      # Goes up only when what people install changes, not for a change to the site alone.
-      - name: Pack and sign the app
-        id: pack
-        shell: pwsh
-        env: {UPDATE_KEY: "${{ secrets.UPDATE_KEY }}"}
-        run: |
-          mkdir dist | Out-Null
-          $version = (git log --full-history --format=%h -- sensrand launcher.py packaging | Measure-Object).Count
-          python packaging/bundle.py $version dist/SensRandUpdate.bin
-          if ($LASTEXITCODE -ne 0) { throw "Could not pack the app" }
-          copy dist/SensRandUpdate.bin build/builtin.app
-          "version=$version" >> $env:GITHUB_OUTPUT
-          "runtime=$(python -c 'import launcher; print(launcher.RUNTIME)')" >> $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with: {name: signed}
+      - run: copy dist/SensRandUpdate.bin build/builtin.app
       - run: pyinstaller --noconfirm packaging/sensrand.spec
-      - run: choco install innosetup --no-progress -y
       - shell: pwsh
         run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\installer.iss'
       # The driver itself can't be tried here, so setup is told it is already installed.
@@ -67,9 +77,8 @@ jobs:
           }
       - name: Open the installed app in a lobby, and update it
         timeout-minutes: 5
-        env: {UPDATE_KEY: "${{ secrets.UPDATE_KEY }}"}
-        run: python packaging/smoke.py "$env:ProgramFiles\SensitivityRandomizer\SensRand.exe" screenshot.png screenshot-mini.png
-      - uses: actions/upload-artifact@v4
+        run: python packaging/smoke.py "$env:ProgramFiles\SensitivityRandomizer\SensRand.exe" screenshot.png screenshot-mini.png test-updates
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: always()
         with: {name: screenshot, path: "screenshot*.png", if-no-files-found: ignore}
       - name: Scan with Microsoft Defender
@@ -87,32 +96,32 @@ jobs:
           foreach ($p in "$pwd\dist\SensRandSetup.exe", "$env:ProgramFiles\SensitivityRandomizer") {
             if ((Scan $p) -ne 0) { throw "Defender flagged $p" }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with: {name: SensRandSetup, path: "dist/SensRand*.*", if-no-files-found: error}
   release:
-    needs: windows
+    needs: [sign, windows]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions: {contents: write}
     env:
       GH_TOKEN: "${{ github.token }}"
       GH_REPO: "${{ github.repository }}"
-      TAG: "v${{ needs.windows.outputs.version }}"
+      TAG: "v${{ needs.sign.outputs.version }}"
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with: {name: SensRandSetup}
       # A change to the site alone keeps the version, and so the release, as it was.
       - run: |
           gh release view "$TAG" >/dev/null 2>&1 && exit 0
           gh release create "$TAG" SensRandSetup.exe SensRandUpdate.bin --target "$GITHUB_SHA" --title "Version ${TAG#v}" --notes "**SensRandSetup.exe** is the installer. SensRandUpdate.bin is for installed apps, which fetch it themselves."
   image:
-    needs: [windows, release]
+    needs: [sign, windows, release]
     runs-on: ubuntu-latest
     permissions: {contents: read, packages: write}
     steps:
-      - uses: actions/checkout@v4
-      - run: echo '{"version":${{ needs.windows.outputs.version }},"runtime":${{ needs.windows.outputs.runtime }}}' | tee lobby/release.json
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - run: echo '{"version":${{ needs.sign.outputs.version }},"runtime":${{ needs.sign.outputs.runtime }}}' | tee lobby/release.json
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
         with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
         with: {context: ., push: true, tags: "ghcr.io/${{ github.repository }}:latest"}
